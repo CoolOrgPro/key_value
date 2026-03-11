@@ -1,0 +1,68 @@
+# Distributed Key-Value Store Project Plan
+
+This document outlines a rigorous, multi-phase plan to build a distributed, fault-tolerant key-value store in C++ from scratch. This project will bridge the gap between basic algorithm implementation and designing scalable, highly available infrastructure.
+
+## Phase 1: Foundation - Single-Node, Single-Threaded Key-Value Store
+**Goal:** Establish the core data structure and basic API operations.
+
+**Tasks:**
+1.  **Project Setup:** Initialize the C++ project, set up CMake as the build system, and configure a testing framework (e.g., Google Test).
+2.  **Core Data Structure:** Implement a wrapper class around `std::unordered_map<std::string, std::string>`.
+3.  **Basic API:** Implement `Get(key)`, `Put(key, value)`, and `Delete(key)` methods.
+4.  **Testing:** Write comprehensive unit tests for the core data structure to ensure basic correctness.
+
+## Phase 2: Communication - Network Enabling with gRPC & Protobuf
+**Goal:** Allow a client to communicate with the key-value store over the network.
+
+**Tasks:**
+1.  **Protobuf Definition:** Create a `kv_store.proto` file defining the service contract:
+    *   Messages: `GetRequest`, `GetResponse`, `PutRequest`, `PutResponse`, `DeleteRequest`, `DeleteResponse`.
+    *   Service: `KeyValueService` with RPC methods for Get, Put, and Delete.
+2.  **Code Generation:** Configure CMake to compile the `.proto` file into C++ source files using `protoc` and the gRPC plugin.
+3.  **Server Implementation:** Implement the gRPC server by inheriting from the generated service base class and delegating calls to the core KV store.
+4.  **Client Implementation:** Create a C++ gRPC client to connect to the server and issue requests.
+5.  **Integration Testing:** Write scripts or C++ tests to spin up the server and have the client perform operations over localhost.
+
+## Phase 3: Concurrency - Thread Safety & High Throughput
+**Goal:** Handle multiple concurrent client requests safely without data corruption.
+
+**Tasks:**
+1.  **Thread-Safe KV Store:** Modify the core KV store class to use a `std::shared_mutex` (Readers-Writer Lock).
+2.  **Read Operations (`Get`):** Acquire a shared lock (`std::shared_lock`) to allow multiple simultaneous readers.
+3.  **Write Operations (`Put`, `Delete`):** Acquire an exclusive lock (`std::unique_lock`) to ensure only one thread modifies the map at a time.
+4.  **Concurrency Testing:** Write multi-threaded tests that bombard the server with concurrent reads and writes to verify thread safety and detect race conditions or deadlocks.
+
+## Phase 4: Sharding & Distribution - Consistent Hashing
+**Goal:** Scale out the system across multiple server nodes using a Coordinator.
+
+**Tasks:**
+1.  **Consistent Hashing Ring:** Implement a `ConsistentHashRing` class in C++.
+    *   Map server nodes to points on a virtual ring using a hash function (e.g., std::hash or MurmurHash3).
+    *   Implement logic to find the appropriate server for a given key by moving clockwise on the ring.
+    *   Support adding and removing nodes dynamically with minimal data movement.
+2.  **Coordinator Service:** Create a new gRPC service (Coordinator).
+    *   Clients talk to the Coordinator instead of directly to storage servers.
+    *   The Coordinator uses the `ConsistentHashRing` to route `Get`/`Put`/`Delete` requests to the correct underlying storage server.
+3.  **Cluster Management:** Implement a mechanism for storage servers to register themselves with the Coordinator upon startup.
+4.  **Integration Testing:** Spin up one Coordinator and multiple Storage Servers. Verify that keys are distributed correctly and that the system handles server additions/removals gracefully.
+
+## Phase 5: Consensus & High Availability - Raft Implementation
+**Goal:** Ensure data durability and fault tolerance through replication.
+
+**Tasks:**
+1.  **Raft Basics:** Implement the core Raft states: Follower, Candidate, and Leader.
+2.  **Leader Election:**
+    *   Implement randomized election timeouts.
+    *   Create gRPC endpoints for `RequestVote`.
+    *   Implement the logic for transitioning between states based on votes and heartbeats.
+3.  **Log Replication:**
+    *   Create gRPC endpoints for `AppendEntries` (used for both heartbeats and log replication).
+    *   Implement the distributed log to securely store all state machine commands (`Put`, `Delete`).
+    *   Ensure followers securely append entries and the leader commits entries only after a majority consensus.
+4.  **Integration with KV Store:** Connect the Raft log to the key-value store. The state machine should only apply commands once they are committed by Raft.
+5.  **Fault Tolerance Testing:** Simulate network partitions and server crashes to ensure the system successfully elects new leaders and maintains consistency without data loss.
+
+## Future Enhancements
+*   **Persistent Storage:** Write the log and state machine snapshots to disk to survive full cluster reboots.
+*   **Dynamic Membership Changes:** Safely add or remove nodes from a Raft cluster on the fly.
+*   **Client Retry Logic:** Handle leader changes gracefully on the client side.
